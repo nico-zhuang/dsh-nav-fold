@@ -21,6 +21,16 @@ const nativeRc1 = (rawScoped = false) => ({ options: rawScoped ? {} : { name: 's
   'sidebar.session.row.trailing': { kind: 'list', scope: 'root', inline: true },
   'sidebar.session.row.hover': { kind: 'list', scope: 'root' },
 } });
+// Installed DSH 0.4.0-rc.1: ui-workspace/src/client/index.ts:433-449 declares the additional
+// header action child; session.menu.item now belongs to contextMenu.content.
+const native040 = (rawScoped = false) => ({ options: rawScoped ? {} : { name: 'sidebar.workspaces' }, registrant: 'Av', locale: 'workspace', children: {
+  'sidebar.workspaces.directoryFlow': { kind: 'single', scope: 'root' },
+  'sidebar.workspaces.header.action': { kind: 'list', scope: 'root' },
+  'sidebar.workspaces.session.row.action': { kind: 'list', scope: 'root' },
+  'sidebar.session.row.leading': { kind: 'list', scope: 'root', inline: true },
+  'sidebar.session.row.trailing': { kind: 'list', scope: 'root', inline: true },
+  'sidebar.session.row.hover': { kind: 'list', scope: 'root' },
+} });
 const flush = async () => { await Promise.resolve(); await new Promise(resolve => setTimeout(resolve, 0)); };
 
 function mount({ savedOn = false, active = false, peers = [], status = 'ready', syncCallbacks = false, nativePresent = true, nativeBuild = 'rc5', nativeOverride = null, folded = false, nested = false, mode = 'workspace', uiWorkspace = {}, contextMenus, rawScoped = false, url = 'http://localhost/', activityPreferences = '', legacyActivityPreferences, activityMigrationMarker } = {}) {
@@ -195,6 +205,45 @@ test('unrecognized registrant stamp still quarantines a shape that does not matc
   const wcImposter = { ...nativeRc1(), registrant: 'WC', children: { ...nativeRc1().children, 'sidebar.session.row.hover': { kind: 'list', scope: 'root', inline: true } } };
   const unnamed = { ...nativeRc1(), registrant: '' };
   for (const nativeOverride of [wcImposter, unnamed]) {
+    const app = mount({ active: true, nativeBuild: 'rc1', nativeOverride });
+    try {
+      await flush();
+      assert.equal(app.doc.querySelector('[data-dsh-workspace-tabs]'), null);
+      assert.deepEqual(app.form.setCalls, [['workspaceViewsEnabled', false]]);
+    } finally { app.dispose(); }
+  }
+});
+
+test('0.4.0-rc.1 native header action shape exposes tabs and switches without saving off', async () => {
+  const app = mount({ active: true, nativeBuild: 'rc1', nativeOverride: native040(), nested: true });
+  try {
+    await flush();
+    assert.deepEqual([...app.doc.querySelectorAll('[data-dsh-workspace-tabs] button[data-view]')].map(node => node.dataset.view), ['workspace', 'activity', 'favorites']);
+    const bar = app.doc.querySelector('[data-dsh-workspace-tabs-row]');
+    assert.ok(bar, 'tabs row must render for DSH 0.4.0-rc.1');
+    assert.equal(bar.parentElement.className, 'kB3qhq_scrollArea');
+    assert.equal(bar.nextElementSibling.id, 'workspaces');
+    for (const view of ['activity', 'favorites']) {
+      app.doc.querySelector(`[data-view="${view}"]`).click();
+      await flush();
+      assert.equal(app.entries.filter(entry => entry.registrant === 'dsh-nav-fold:workspace-views').length, 1);
+      assert.equal(app.form.getSnapshot().value.workspaceViewsEnabled, true);
+    }
+    app.doc.querySelector('[data-view="workspace"]').click();
+    await flush();
+    assert.deepEqual(app.entries.map(entry => entry.registrant), ['Av']);
+    assert.deepEqual(app.form.setCalls, [], 'a recognized 0.4.0 shape must not be saved off');
+  } finally { app.dispose(); }
+});
+
+test('0.4.0-rc.1 malformed header action children remain quarantined', async () => {
+  const inlineHeader = native040();
+  inlineHeader.children['sidebar.workspaces.header.action'].inline = true;
+  const wrongHeaderScope = native040();
+  wrongHeaderScope.children['sidebar.workspaces.header.action'].scope = 'local';
+  const extraChild = native040();
+  extraChild.children['sidebar.workspaces.unknown'] = { kind: 'list', scope: 'root' };
+  for (const nativeOverride of [inlineHeader, wrongHeaderScope, extraChild]) {
     const app = mount({ active: true, nativeBuild: 'rc1', nativeOverride });
     try {
       await flush();
